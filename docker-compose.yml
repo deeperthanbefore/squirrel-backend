@@ -1,0 +1,191 @@
+services:
+  # PostgreSQL 数据库服务
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: orje13cr3nc7cqnaq0sk9no2s2dsqb6u
+      POSTGRES_DB: squirrel
+      TZ: Asia/Shanghai
+    # 移除端口暴露 - 仅内部访问
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks:
+      - squirrel-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      - "com.squirrel.service=database"
+      - "com.squirrel.description=PostgreSQL Database"
+
+
+  # Backend 服务
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE_URL: postgresql+asyncpg://postgres:orje13cr3nc7cqnaq0sk9no2s2dsqb6u@postgres:5432/squirrel
+      ENVIRONMENT: production
+      DEBUG: "false"
+      SQL_ECHO: "false"
+      DB_POOL_SIZE: 20
+      DB_MAX_OVERFLOW: 40
+      # JWT 配置
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-your-secret-key-change-in-production}
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_EXPIRE_HOURS: 2160
+      JWT_REFRESH_WINDOW_HOURS: 2160
+      # 应用配置
+      APP_NAME: squirrel API
+      APP_VERSION: 1.0.0
+      # 前端 URL 配置
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      # CORS 配置
+      CORS_ORIGINS: '["http://localhost:3000"]'
+      # 频率限制
+      RATE_LIMIT_PER_MINUTE: 60
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - squirrel-network
+    restart: unless-stopped
+    # 开发环境：映射 backend 目录以便生成的迁移文件持久化
+    volumes:
+      - ./backend:/app
+      - ./logs:/app/logs
+    # 暴露端口 - 允许直接访问后端 API
+    ports:
+      - "8000:8000"
+    labels:
+      - "com.squirrel.service=backend"
+      - "com.squirrel.description=Backend API Service"
+
+  # Redis 服务（Celery 消息代理）
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --appendfsync everysec
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - redis-data:/data
+    networks:
+      - squirrel-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      - "com.squirrel.service=redis"
+      - "com.squirrel.description=Redis Message Broker for Celery"
+
+  # Celery Worker 服务
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE_URL: postgresql+asyncpg://postgres:orje13cr3nc7cqnaq0sk9no2s2dsqb6u@postgres:5432/squirrel
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      ENVIRONMENT: production
+      DEBUG: "false"
+      # JWT 配置（与 backend 保持一致）
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-your-secret-key-change-in-production}
+      JWT_ALGORITHM: HS256
+      LOG_FILE: logs/celery-worker.log
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - squirrel-network
+    restart: unless-stopped
+    # 开发环境：映射 backend 目录
+    volumes:
+      - ./backend:/app
+      - ./logs:/app/logs
+    command: celery -A celery_app worker --loglevel=info --concurrency=4
+    labels:
+      - "com.squirrel.service=celery-worker"
+      - "com.squirrel.description=Celery Worker for Settlement Tasks"
+
+  # Celery Beat 服务（定时任务调度器）
+  celery-beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE_URL: postgresql+asyncpg://postgres:orje13cr3nc7cqnaq0sk9no2s2dsqb6u@postgres:5432/squirrel
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      ENVIRONMENT: production
+      DEBUG: "false"
+      # JWT 配置（与 backend 保持一致）
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-your-secret-key-change-in-production}
+      JWT_ALGORITHM: HS256
+      LOG_FILE: logs/celery-beat.log
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - squirrel-network
+    restart: unless-stopped
+    # 开发环境：映射 backend 目录
+    volumes:
+      - ./backend:/app
+      - ./logs:/app/logs
+    command: celery -A celery_app beat --loglevel=info
+    labels:
+      - "com.squirrel.service=celery-beat"
+      - "com.squirrel.description=Celery Beat Scheduler for Periodic Tasks"
+
+  # Frontend 服务
+  frontend:
+    build:
+      context: ./admin-frontend
+      dockerfile: Dockerfile
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "3001:80"  # 唯一对外暴露的端口
+    restart: unless-stopped
+    networks:
+      - squirrel-network
+    depends_on:
+      - backend  # 确保后端先启动
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    labels:
+      - "com.squirrel.service=frontend"
+      - "com.squirrel.description=squirrel Web3 Frontend"
+
+volumes:
+  postgres-data:
+    name: squirrel-postgres-data
+  redis-data:
+    name: squirrel-redis-data
+
+networks:
+  squirrel-network:
+    driver: bridge
+    name: squirrel-network

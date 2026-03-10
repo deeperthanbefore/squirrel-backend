@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# 虚拟环境
+venv/
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 日志文件
+logs/
+*.log
+
+# 文档（可选，如果不需要打包到镜像中）
+*.md
+*.txt
+!requirements.txt
+
+# Git
+.git/
+.gitignore
+
+# 测试
+test*.py
+*_test.py
+
+# 其他
+.DS_Store
+.env

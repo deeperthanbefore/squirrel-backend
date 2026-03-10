@@ -1,0 +1,14 @@
+# 后端服务配置
+backend:
+  # 后端API地址
+  base_url: "http://172.18.0.1:8000"
+  # 获取用户积分接口 (GET, 参数: user_id)
+  get_points_endpoint: "api/v1/users/points"
+  # 更新持仓数据接口 (POST) - 统一接口，用于订单成交、状态同步、暂停/停止通知
+  update_position_endpoint: "api/v1/user/strategy/update_position_data"
+  # 获取运行中策略列表接口 (GET) - 用于系统重启恢复
+  get_running_strategies_endpoint: "api/v1/user/strategy/ai/strategies"
+  # 请求超时时间（秒）
+  timeout: 10
+  # 状态同步间隔（秒）
+  sync_interval: 60
